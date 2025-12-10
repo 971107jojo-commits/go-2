@@ -1,0 +1,118 @@
+// === FHIR Demo：上傳病人 → 上傳心跳 → 醫院查閱心跳 ===
+// Node.js + Axios
+// 這是一份完整可在 VS Code 執行的示範專案
+
+import axios from "axios";
+
+const FHIR_BASE = "https://hapi.fhir.org/baseR4";
+
+// ===============================
+// 1️⃣ 上傳 Patient（病人資料）
+// ===============================
+async function uploadPatient() {
+  const patientData = {
+    resourceType: "Patient",
+    name: [{ use: "official", family: "Lin", given: ["Mary"] }],
+    gender: "female",
+    birthDate: "1970-01-01"
+  };
+
+  const response = await axios.post(`${FHIR_BASE}/Patient`, patientData, {
+    headers: { "Content-Type": "application/fhir+json" }
+  });
+
+  console.log("🧍 已建立病人：", response.data.id);
+  return response.data.id;
+}
+
+// ===============================
+// 2️⃣ 上傳心跳 Observation（由裝置上傳）
+// ===============================
+async function uploadHeartRate(patientId, heartRate) {
+  const observationData = {
+    resourceType: "Observation",
+    status: "final",
+    category: [
+      {
+        coding: [
+          {
+            system: "http://terminology.hl7.org/CodeSystem/observation-category",
+            code: "vital-signs",
+            display: "Vital Signs"
+          }
+        ]
+      }
+    ],
+    code: {
+      coding: [
+        {
+          system: "http://loinc.org",
+          code: "8867-4",
+          display: "Heart rate"
+        }
+      ],
+      text: "Heart rate"
+    },
+    subject: { reference: `Patient/${patientId}` },
+    effectiveDateTime: new Date().toISOString(),
+    valueQuantity: {
+      value: heartRate,
+      unit: "beats/minute",
+      system: "http://unitsofmeasure.org",
+      code: "/min"
+    }
+  };
+
+  const response = await axios.post(`${FHIR_BASE}/Observation`, observationData, {
+    headers: { "Content-Type": "application/fhir+json" }
+  });
+
+  console.log(`❤️ 已上傳心跳(${heartRate} bpm)：`, response.data.id);
+  return response.data.id;
+}
+
+// ===============================
+// 3️⃣ 醫院端：查詢某病人的心跳紀錄
+// ===============================
+async function fetchHeartRates(patientId) {
+  const url = `${FHIR_BASE}/Observation?patient=Patient/${patientId}&code=8867-4&_count=50`;
+
+  const response = await axios.get(url, {
+    headers: { Accept: "application/fhir+json" }
+  });
+
+  const bundle = response.data;
+  console.log(`
+📡 醫院端查詢到 ${bundle.total} 筆心跳資料`);
+
+  bundle.entry?.forEach((entry, i) => {
+    const obs = entry.resource;
+    console.log(`
+===== 第 ${i + 1} 筆 =====`);
+    console.log(`🆔 Observation ID: ${obs.id}`);
+    console.log(`📅 時間: ${obs.effectiveDateTime}`);
+    console.log(`❤️ 心跳: ${obs.valueQuantity.value} ${obs.valueQuantity.unit}`);
+  });
+}
+
+// ===============================
+// 4️⃣ 主流程：完整 Demo
+// ===============================
+async function main() {
+  console.log("===== 🚀 FHIR Demo 開始 =====");
+
+  // 1. 上傳病人
+  const patientId = await uploadPatient();
+
+  // 2. 上傳兩筆心跳資料
+  await uploadHeartRate(patientId, 64);
+  await uploadHeartRate(patientId, 80);
+
+  // 3. 醫院查閱心跳資料
+  await fetchHeartRates(patientId);
+
+  console.log("
+===== 🎉 Demo 完成 =====");
+}
+
+main().catch(err => console.error("❌ 錯誤:", err));
